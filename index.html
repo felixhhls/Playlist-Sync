@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Playlist-Mixer</title>
+<style>
+:root{--bg:#EEF1F6;--card:#fff;--ink:#1B2433;--mut:#66738A;--line:#D5DBE6;--acc:#2F5BEA;--on:#fff;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10151F;--card:#19202D;--ink:#E7ECF5;--mut:#93A0B5;--line:#2A3446;--acc:#6C8CFF;--on:#0B1020}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding-top:env(safe-area-inset-top)}
+main{max-width:560px;margin:0 auto;padding:20px 16px 150px}
+h1{font-size:26px;margin:8px 0 2px;letter-spacing:-.02em}
+h2{font-size:17px;margin:0}
+.sub,.mut{color:var(--mut);margin:0 0 16px}
+.mut{margin:6px 0 10px;font-size:15px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 16px 14px;margin-bottom:16px}
+.head{display:flex;justify-content:space-between;align-items:center;padding:12px 0 6px}
+.row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.row .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--mut)}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc);flex:none}
+input[type=range]{width:100%;accent-color:var(--acc);height:36px}
+input[type=text],input[type=password]{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;margin:4px 0 14px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:11px 14px;border-radius:10px;cursor:pointer}
+button.p,button.act{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+button.l{padding:6px 10px;font-size:14px}
+.seg{display:flex;gap:8px;margin-top:6px}
+.seg button{flex:1;font-size:14px;padding:10px 6px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.bar>div{max-width:560px;margin:0 auto}
+.btns{display:flex;gap:8px}.btns button{flex:1}
+.msg{min-height:22px;font-size:14px;color:var(--mut);margin:0 0 8px}
+code{font-size:13px;word-break:break-all}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const LS=localStorage,$=s=>document.querySelector(s),BIG='Alle Songs';
+const S=()=>JSON.parse(LS.getItem('pm_setup')||'{}');
+const RED=location.origin+location.pathname;
+const SCOPE='playlist-read-private playlist-read-collaborative user-library-read';
+const st={pl:[],sel:new Set(),total:0,on:true,skip:0,from:'newest',msg:'',sha:null};
+const app=$('#app');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const hasTok=()=>LS.getItem('pm_tok')&&Date.now()<+LS.getItem('pm_exp');
+
+async function login(){
+  const v=b64u(crypto.getRandomValues(new Uint8Array(48)));
+  LS.setItem('pm_v',v);
+  const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:S().cid,response_type:'code',redirect_uri:RED,scope:SCOPE,code_challenge_method:'S256',code_challenge:ch});
+}
+async function exchange(code){
+  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:S().cid,grant_type:'authorization_code',code,redirect_uri:RED,code_verifier:LS.getItem('pm_v')})});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error_description||d.error);
+  LS.setItem('pm_tok',d.access_token);
+  LS.setItem('pm_exp',Date.now()+d.expires_in*1000-60000);
+}
+async function sp(url){
+  if(!hasTok()){await login();throw new Error('login');}
+  const r=await fetch(url.startsWith('http')?url:'https://api.spotify.com/v1'+url,{headers:{Authorization:'Bearer '+LS.getItem('pm_tok')}});
+  if(r.status===401){LS.removeItem('pm_tok');await login();throw new Error('login');}
+  if(!r.ok)throw new Error('Spotify '+r.status);
+  return r.json();
+}
+async function gh(path,o={}){
+  const s=S();
+  const r=await fetch('https://api.github.com/repos/'+s.repo+path,{method:o.method,body:o.body,headers:{Authorization:'Bearer '+s.gh,Accept:'application/vnd.github+json'}});
+  if(r.status===404&&o.soft)return null;
+  if(!r.ok)throw new Error('GitHub '+r.status+(r.status===401?' (Token ungültig)':''));
+  return r.status===204?{}:r.json();
+}
+
+async function load(){
+  const me=await sp('/me');
+  let url='/me/playlists?limit=50',all=[];
+  while(url){const d=await sp(url);all.push(...d.items.filter(Boolean));url=d.next;}
+  st.pl=all.filter(p=>(p.owner.id===me.id||p.collaborative)&&p.name!==BIG);
+  st.total=(await sp('/me/tracks?limit=1')).total;
+  const c=await gh('/contents/config.json',{soft:1});
+  if(c){
+    st.sha=c.sha;
+    const j=JSON.parse(decodeURIComponent(escape(atob(c.content.replace(/\n/g,'')))));
+    st.sel=new Set(j.playlists||[]);
+    const l=j.liked||{};
+    st.on=l.on!==false;st.skip=Math.min(l.skip||0,st.total);st.from=l.from||'newest';
+  }
+}
+
+async function save(run){
+  st.msg='Speichere …';msg();
+  try{
+    const body={playlists:[...st.sel],names:st.pl.filter(p=>st.sel.has(p.id)).map(p=>p.name),liked:{on:st.on,skip:st.skip,from:st.from}};
+    const payload={message:'Auswahl aktualisiert',content:btoa(unescape(encodeURIComponent(JSON.stringify(body,null,1))))};
+    if(st.sha)payload.sha=st.sha;
+    const r=await gh('/contents/config.json',{method:'PUT',body:JSON.stringify(payload)});
+    st.sha=r.content.sha;st.msg='Gespeichert.';
+    if(run){
+      const info=await gh('');
+      await gh('/actions/workflows/sync.yml/dispatches',{method:'POST',body:JSON.stringify({ref:info.default_branch})});
+      st.msg='Gespeichert. Sync gestartet, das dauert etwa eine Minute.';
+    }
+  }catch(e){st.msg='Fehler: '+e.message;}
+  msg();
+}
+
+function msg(){const m=$('#msg');if(m)m.textContent=st.msg;}
+function sum(){
+  const el=$('#sum');if(!el)return;
+  const inc=Math.max(0,st.total-st.skip);
+  const side=st.from==='newest'?'neuesten':'ältesten';
+  el.textContent=st.skip===0?`Alle ${st.total} Lieblingssongs kommen rein.`:`Die ${st.skip} ${side} werden übersprungen, ${inc} von ${st.total} kommen rein.`;
+}
+
+function setup(){
+  const s=S();
+  app.innerHTML=`<h1>Playlist-Mixer</h1><p class="sub">Einmalige Einrichtung. Die Angaben bleiben nur in diesem Browser.</p>
+  <section><div class="head"><h2>Zugänge</h2></div>
+  <label>Spotify Client ID<input type="text" id="cid" value="${esc(s.cid||'')}" autocomplete="off"></label>
+  <label>GitHub-Repo (name/repo)<input type="text" id="repo" value="${esc(s.repo||'')}" autocomplete="off" autocapitalize="off"></label>
+  <label>GitHub-Token<input type="password" id="ghk" value="${esc(s.gh||'')}" autocomplete="off"></label>
+  <p class="mut">Diese Redirect URI muss im Spotify-Dashboard eingetragen sein:<br><code>${esc(RED)}</code></p>
+  <button class="p" data-a="setupsave">Speichern</button></section>`;
+}
+function welcome(){
+  app.innerHTML=`<h1>Playlist-Mixer</h1><p class="sub">Verbinde dein Spotify-Konto, um deine Playlists zu laden.</p>
+  <div class="btns"><button class="p" data-a="login">Mit Spotify verbinden</button><button data-a="setup">Einstellungen</button></div>`;
+}
+function main(){
+  app.innerHTML=`<h1>Playlist-Mixer</h1><p class="sub">Alles, was du hier wählst, landet in „${BIG}“.</p>
+  <section><div class="head"><h2>Playlists</h2><span><button class="l" data-a="all">Alle</button> <button class="l" data-a="none">Keine</button></span></div>
+  ${st.pl.map(p=>`<label class="row"><input type="checkbox" data-id="${p.id}" ${st.sel.has(p.id)?'checked':''}><span class="n">${esc(p.name)}</span><small>${(p.items||p.tracks||{}).total??''}</small></label>`).join('')||'<p class="mut">Keine eigenen Playlists gefunden.</p>'}</section>
+  <section><div class="head"><h2>Lieblingssongs</h2><input type="checkbox" id="on" aria-label="Lieblingssongs aufnehmen" ${st.on?'checked':''}></div>
+  <div id="lk" ${st.on?'':'hidden'}><p class="mut" id="sum"></p>
+  <input type="range" id="sk" min="0" max="${st.total}" value="${st.skip}" aria-label="Songs überspringen">
+  <div class="seg"><button data-f="newest" class="${st.from==='newest'?'act':''}">Von den neuesten</button><button data-f="oldest" class="${st.from==='oldest'?'act':''}">Von den ältesten</button></div></div></section>
+  <p class="mut"><button class="l" data-a="setup">Einstellungen</button></p>
+  <div class="bar"><div><p class="msg" id="msg"></p><div class="btns"><button data-a="save">Speichern</button><button class="p" data-a="run">Speichern und syncen</button></div></div></div>`;
+  sum();msg();
+}
+
+app.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.id){t.checked?st.sel.add(t.dataset.id):st.sel.delete(t.dataset.id);}
+  if(t.id==='on'){st.on=t.checked;$('#lk').hidden=!st.on;}
+});
+app.addEventListener('input',e=>{if(e.target.id==='sk'){st.skip=+e.target.value;sum();}});
+app.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const a=b.dataset.a;
+  if(b.dataset.f){st.from=b.dataset.f;main();}
+  else if(a==='save')save(false);
+  else if(a==='run')save(true);
+  else if(a==='all'){st.pl.forEach(p=>st.sel.add(p.id));main();}
+  else if(a==='none'){st.sel.clear();main();}
+  else if(a==='login')login();
+  else if(a==='setup')setup();
+  else if(a==='setupsave'){
+    LS.setItem('pm_setup',JSON.stringify({cid:$('#cid').value.trim(),repo:$('#repo').value.trim(),gh:$('#ghk').value.trim()}));
+    LS.removeItem('pm_tok');boot();
+  }
+});
+
+async function boot(){
+  const s=S();
+  if(!s.cid||!s.repo||!s.gh)return setup();
+  if(!hasTok())return welcome();
+  app.innerHTML='<p class="sub">Lade Playlists …</p>';
+  try{await load();main();}
+  catch(e){if(e.message!=='login')app.innerHTML=`<h1>Playlist-Mixer</h1><p class="sub">Fehler: ${esc(e.message)}</p><button data-a="setup">Einstellungen</button>`;}
+}
+(async()=>{
+  const code=new URLSearchParams(location.search).get('code');
+  if(code){
+    try{await exchange(code);}catch(e){app.innerHTML=`<p class="sub">Login fehlgeschlagen: ${esc(e.message)}</p><button data-a="login">Nochmal versuchen</button>`;return;}
+    history.replaceState({},'',RED);
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
