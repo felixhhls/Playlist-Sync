@@ -3,28 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2F5BEA">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
 <title>Playlist-Mixer</title>
 <style>
 :root{--bg:#EEF1F6;--card:#fff;--ink:#1B2433;--mut:#66738A;--line:#D5DBE6;--acc:#2F5BEA;--on:#fff;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#10151F;--card:#19202D;--ink:#E7ECF5;--mut:#93A0B5;--line:#2A3446;--acc:#6C8CFF;--on:#0B1020}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding-top:env(safe-area-inset-top)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;padding-top:env(safe-area-inset-top)}
 main{max-width:560px;margin:0 auto;padding:20px 16px 150px}
 h1{font-size:26px;margin:8px 0 2px;letter-spacing:-.02em}
 h2{font-size:17px;margin:0}
 .sub,.mut{color:var(--mut);margin:0 0 16px}
 .mut{margin:6px 0 10px;font-size:15px}
-section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 16px 14px;margin-bottom:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 16px 10px;margin-bottom:16px}
 .head{display:flex;justify-content:space-between;align-items:center;padding:12px 0 6px}
-.row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
-.row .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row small{color:var(--mut)}
+.pb{border-top:1px solid var(--line)}
+.ph{display:flex;align-items:center;gap:12px;padding:10px 0}
+.pt,.n{flex:1;min-width:0}
+.pt b,.n b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.n b{font-weight:500}
+small{color:var(--mut);font-size:13px;display:block}
+.cv{width:48px;height:48px;border-radius:8px;object-fit:cover;flex:none;background:var(--line)}
+.heart{display:grid;place-items:center;color:#fff;font-size:22px;background:linear-gradient(135deg,#5B3DF5,#9DB2FF)}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc);flex:none}
 input[type=range]{width:100%;accent-color:var(--acc);height:36px}
 input[type=text],input[type=password]{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;margin:4px 0 14px}
-button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:11px 14px;border-radius:10px;cursor:pointer}
+button,select{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:11px 14px;border-radius:10px;cursor:pointer}
 button.p,button.act{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
-button.l{padding:6px 10px;font-size:14px}
+button.l,select{padding:6px 10px;font-size:14px}
+.tools{display:flex;gap:8px;align-items:center;padding:4px 0 8px}
+.tools select{flex:1;min-width:0}
+.list{max-height:55vh;overflow:auto;border-top:1px solid var(--line)}
+.tr{display:flex;align-items:center;gap:10px;padding:7px 0}
+.tr .cv{width:40px;height:40px;border-radius:4px}
 .seg{display:flex;gap:8px;margin-top:6px}
 .seg button{flex:1;font-size:14px;padding:10px 6px}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
@@ -38,15 +51,18 @@ code{font-size:13px;word-break:break-all}
 <body>
 <main id="app"></main>
 <script>
-const LS=localStorage,$=s=>document.querySelector(s),BIG='Alles';
+const LS=localStorage,$=s=>document.querySelector(s),BIG='Alles',LK='liked';
 const S=()=>JSON.parse(LS.getItem('pm_setup')||'{}');
 const RED=location.origin+location.pathname;
 const SCOPE='playlist-read-private playlist-read-collaborative user-library-read';
-const st={pl:[],sel:new Set(),total:0,on:true,skip:0,from:'newest',msg:'',sha:null};
+const st={pl:[],sel:new Set(),ex:{},open:new Set(),sort:{},cache:{},total:0,on:true,skip:0,from:'newest',msg:'',sha:null};
+const SORTS={custom:'Eigene Reihenfolge',n:'Titel',a:'Interpret',al:'Album',ad:'Hinzugefügt',d:'Dauer'};
 const app=$('#app');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const hasTok=()=>LS.getItem('pm_tok')&&Date.now()<+LS.getItem('pm_exp');
+const fmt=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
+const net=(label,url,o)=>fetch(url,o).catch(()=>{throw new Error(label+' nicht erreichbar (Netzwerk oder Werbeblocker)');});
 
 async function login(){
   const v=b64u(crypto.getRandomValues(new Uint8Array(48)));
@@ -55,7 +71,7 @@ async function login(){
   location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:S().cid,response_type:'code',redirect_uri:RED,scope:SCOPE,code_challenge_method:'S256',code_challenge:ch});
 }
 async function exchange(code){
-  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:S().cid,grant_type:'authorization_code',code,redirect_uri:RED,code_verifier:LS.getItem('pm_v')})});
+  const r=await net('Spotify','https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:S().cid,grant_type:'authorization_code',code,redirect_uri:RED,code_verifier:LS.getItem('pm_v')})});
   const d=await r.json();
   if(!r.ok)throw new Error(d.error_description||d.error);
   LS.setItem('pm_tok',d.access_token);
@@ -63,14 +79,14 @@ async function exchange(code){
 }
 async function sp(url){
   if(!hasTok()){await login();throw new Error('login');}
-  const r=await fetch(url.startsWith('http')?url:'https://api.spotify.com/v1'+url,{headers:{Authorization:'Bearer '+LS.getItem('pm_tok')}});
+  const r=await net('Spotify',url.startsWith('http')?url:'https://api.spotify.com/v1'+url,{headers:{Authorization:'Bearer '+LS.getItem('pm_tok')}});
   if(r.status===401){LS.removeItem('pm_tok');await login();throw new Error('login');}
   if(!r.ok)throw new Error('Spotify '+r.status);
   return r.json();
 }
 async function gh(path,o={}){
   const s=S();
-  const r=await fetch('https://api.github.com/repos/'+s.repo+path,{method:o.method,body:o.body,headers:{Authorization:'Bearer '+s.gh,Accept:'application/vnd.github+json'}});
+  const r=await net('GitHub','https://api.github.com/repos/'+s.repo+path,{method:o.method,body:o.body,headers:{Authorization:'Bearer '+s.gh,Accept:'application/vnd.github+json'}});
   if(r.status===404&&o.soft)return null;
   if(!r.ok)throw new Error('GitHub '+r.status+(r.status===401?' (Token ungültig)':''));
   return r.status===204?{}:r.json();
@@ -87,15 +103,49 @@ async function load(){
     st.sha=c.sha;
     const j=JSON.parse(decodeURIComponent(escape(atob(c.content.replace(/\n/g,'')))));
     st.sel=new Set(j.playlists||[]);
+    st.ex={};
+    for(const[k,v]of Object.entries(j.excluded||{}))st.ex[k]=new Set(v);
     const l=j.liked||{};
+    if(l.excluded)st.ex[LK]=new Set(l.excluded);
     st.on=l.on!==false;st.skip=Math.min(l.skip||0,st.total);st.from=l.from||'newest';
   }
 }
 
+const norm=e=>{
+  const t=e.item||e.track;
+  if(!t||!String(t.uri||'').startsWith('spotify:track:'))return null;
+  const im=(t.album&&t.album.images)||[];
+  return{u:t.uri,n:t.name||'',a:(t.artists||[]).map(x=>x.name).join(', '),al:t.album?t.album.name:'',img:(im[im.length-1]||{}).url||'',ad:e.added_at||'',d:t.duration_ms||0};
+};
+async function more(k){
+  const c=st.cache[k]||(st.cache[k]={items:[],next:k===LK?'/me/tracks?limit=50':`/playlists/${k}/items?limit=100`});
+  let n=k===LK?4:99;
+  while(c.next&&n--){const d=await sp(c.next);c.items.push(...d.items.map(norm).filter(Boolean));c.next=d.next;}
+}
+function sorted(k){
+  const L=[...((st.cache[k]||{}).items||[])],s=st.sort[k]||'custom';
+  if(s==='ad')L.sort((x,y)=>y.ad.localeCompare(x.ad));
+  else if(s==='d')L.sort((x,y)=>x.d-y.d);
+  else if(s!=='custom')L.sort((x,y)=>x[s].localeCompare(y[s],'de'));
+  return L;
+}
+function tracks(k,on){
+  const c=st.cache[k];
+  if(!c)return'<p class="mut">Lade Songs …</p>';
+  const ex=st.ex[k]||new Set();
+  return`<div class="tools"><select data-sort="${k}" aria-label="Sortierung">${Object.entries(SORTS).map(([v,l])=>`<option value="${v}" ${(st.sort[k]||'custom')===v?'selected':''}>${l}</option>`).join('')}</select><button class="l" data-bulk="${k}:1">Alle</button><button class="l" data-bulk="${k}:0">Keine</button></div><div class="list">`+
+  sorted(k).map(t=>`<label class="tr"><input type="checkbox" data-k="${k}" data-u="${t.u}" ${ex.has(t.u)?'':'checked'} ${on?'':'disabled'}><img class="cv" src="${esc(t.img)}" alt="" loading="lazy"><span class="n"><b>${esc(t.n)}</b><small>${esc(t.a)}</small></span><small>${fmt(t.d)}</small></label>`).join('')+
+  `</div>${c.next?`<p><button class="l" data-more="${k}">Mehr laden</button></p>`:''}`;
+}
+const cnt=(k,n)=>{const x=(st.ex[k]||{}).size||0;return`${n} Songs${x?` · ${x} abgewählt`:''}`;};
+const cover=p=>{const im=p.images||[],u=(im[1]||im[0]||{}).url;return u?`<img class="cv" src="${esc(u)}" alt="">`:'<span class="cv heart">♪</span>';};
+
 async function save(run){
   st.msg='Speichere …';msg();
   try{
-    const body={playlists:[...st.sel],names:st.pl.filter(p=>st.sel.has(p.id)).map(p=>p.name),liked:{on:st.on,skip:st.skip,from:st.from}};
+    const excluded={};
+    for(const[k,s]of Object.entries(st.ex))if(k!==LK&&s.size)excluded[k]=[...s];
+    const body={playlists:[...st.sel],names:st.pl.filter(p=>st.sel.has(p.id)).map(p=>p.name),excluded,liked:{on:st.on,skip:st.skip,from:st.from,excluded:[...(st.ex[LK]||[])]}};
     const payload={message:'Auswahl aktualisiert',content:btoa(unescape(encodeURIComponent(JSON.stringify(body,null,1))))};
     if(st.sha)payload.sha=st.sha;
     const r=await gh('/contents/config.json',{method:'PUT',body:JSON.stringify(payload)});
@@ -108,12 +158,10 @@ async function save(run){
   }catch(e){st.msg='Fehler: '+e.message;}
   msg();
 }
-
 function msg(){const m=$('#msg');if(m)m.textContent=st.msg;}
 function sum(){
   const el=$('#sum');if(!el)return;
-  const inc=Math.max(0,st.total-st.skip);
-  const side=st.from==='newest'?'neuesten':'ältesten';
+  const inc=Math.max(0,st.total-st.skip),side=st.from==='newest'?'neuesten':'ältesten';
   el.textContent=st.skip===0?`Alle ${st.total} Lieblingssongs kommen rein.`:`Die ${st.skip} ${side} werden übersprungen, ${inc} von ${st.total} kommen rein.`;
 }
 
@@ -132,28 +180,50 @@ function welcome(){
   <div class="btns"><button class="p" data-a="login">Mit Spotify verbinden</button><button data-a="setup">Einstellungen</button></div>`;
 }
 function main(){
+  const o=st.open.has(LK);
   app.innerHTML=`<h1>Playlist-Mixer</h1><p class="sub">Alles, was du hier wählst, landet in „${BIG}“.</p>
   <section><div class="head"><h2>Playlists</h2><span><button class="l" data-a="all">Alle</button> <button class="l" data-a="none">Keine</button></span></div>
-  ${st.pl.map(p=>`<label class="row"><input type="checkbox" data-id="${p.id}" ${st.sel.has(p.id)?'checked':''}><span class="n">${esc(p.name)}</span><small>${(p.items||p.tracks||{}).total??''}</small></label>`).join('')||'<p class="mut">Keine eigenen Playlists gefunden.</p>'}</section>
-  <section><div class="head"><h2>Lieblingssongs</h2><input type="checkbox" id="on" aria-label="Lieblingssongs aufnehmen" ${st.on?'checked':''}></div>
-  <div id="lk" ${st.on?'':'hidden'}><p class="mut" id="sum"></p>
+  ${st.pl.map(p=>{const k=p.id,on=st.sel.has(k),op=st.open.has(k);return`<div class="pb"><div class="ph"><input type="checkbox" data-id="${k}" ${on?'checked':''} aria-label="${esc(p.name)} aufnehmen">${cover(p)}<div class="pt"><b>${esc(p.name)}</b><small data-cnt="${k}">${cnt(k,(p.items||p.tracks||{}).total??'')}</small></div><button class="l" data-t="${k}" aria-expanded="${op}" aria-label="Songs anzeigen">${op?'▴':'▾'}</button></div>${op?tracks(k,on):''}</div>`;}).join('')||'<p class="mut">Keine eigenen Playlists gefunden.</p>'}</section>
+  <section><div class="ph"><input type="checkbox" id="on" aria-label="Lieblingssongs aufnehmen" ${st.on?'checked':''}><span class="cv heart">♥</span><div class="pt"><b>Lieblingssongs</b><small data-cnt="${LK}">${cnt(LK,st.total)}</small></div><button class="l" data-t="${LK}" aria-expanded="${o}" aria-label="Songs anzeigen">${o?'▴':'▾'}</button></div>
+  <div ${st.on?'':'hidden'}><p class="mut" id="sum"></p>
   <input type="range" id="sk" min="0" max="${st.total}" value="${st.skip}" aria-label="Songs überspringen">
-  <div class="seg"><button data-f="newest" class="${st.from==='newest'?'act':''}">Von den neuesten</button><button data-f="oldest" class="${st.from==='oldest'?'act':''}">Von den ältesten</button></div></div></section>
+  <div class="seg"><button data-f="newest" class="${st.from==='newest'?'act':''}">Von den neuesten</button><button data-f="oldest" class="${st.from==='oldest'?'act':''}">Von den ältesten</button></div>
+  ${o?tracks(LK,st.on):''}</div></section>
   <p class="mut"><button class="l" data-a="setup">Einstellungen</button></p>
   <div class="bar"><div><p class="msg" id="msg"></p><div class="btns"><button data-a="save">Speichern</button><button class="p" data-a="run">Speichern und syncen</button></div></div></div>`;
   sum();msg();
 }
+async function toggle(k){
+  if(st.open.has(k)){st.open.delete(k);return main();}
+  st.open.add(k);main();
+  try{await more(k);}catch(e){if(e.message!=='login')st.msg='Fehler: '+e.message;}
+  main();
+}
 
 app.addEventListener('change',e=>{
-  const t=e.target;
-  if(t.dataset.id){t.checked?st.sel.add(t.dataset.id):st.sel.delete(t.dataset.id);}
-  if(t.id==='on'){st.on=t.checked;$('#lk').hidden=!st.on;}
+  const t=e.target,d=t.dataset;
+  if(d.id){t.checked?st.sel.add(d.id):st.sel.delete(d.id);main();}
+  else if(t.id==='on'){st.on=t.checked;main();}
+  else if(d.u){
+    const s=st.ex[d.k]||(st.ex[d.k]=new Set());
+    t.checked?s.delete(d.u):s.add(d.u);
+    const el=$(`[data-cnt="${d.k}"]`),n=d.k===LK?st.total:(st.pl.find(p=>p.id===d.k).items||{}).total;
+    if(el)el.textContent=cnt(d.k,n);
+  }
+  else if(d.sort){st.sort[d.sort]=t.value;main();}
 });
 app.addEventListener('input',e=>{if(e.target.id==='sk'){st.skip=+e.target.value;sum();}});
-app.addEventListener('click',e=>{
+app.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
-  const a=b.dataset.a;
-  if(b.dataset.f){st.from=b.dataset.f;main();}
+  const d=b.dataset,a=d.a;
+  if(d.t)toggle(d.t);
+  else if(d.more){try{await more(d.more);}catch(x){st.msg='Fehler: '+x.message;}main();}
+  else if(d.bulk){
+    const[k,v]=d.bulk.split(':'),s=st.ex[k]||(st.ex[k]=new Set());
+    ((st.cache[k]||{}).items||[]).forEach(t=>v==='1'?s.delete(t.u):s.add(t.u));
+    main();
+  }
+  else if(d.f){st.from=d.f;main();}
   else if(a==='save')save(false);
   else if(a==='run')save(true);
   else if(a==='all'){st.pl.forEach(p=>st.sel.add(p.id));main();}
@@ -175,6 +245,7 @@ async function boot(){
   catch(e){if(e.message!=='login')app.innerHTML=`<h1>Playlist-Mixer</h1><p class="sub">Fehler: ${esc(e.message)}</p><button data-a="setup">Einstellungen</button>`;}
 }
 (async()=>{
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   const code=new URLSearchParams(location.search).get('code');
   if(code){
     try{await exchange(code);}catch(e){app.innerHTML=`<p class="sub">Login fehlgeschlagen: ${esc(e.message)}</p><button data-a="login">Nochmal versuchen</button>`;return;}
