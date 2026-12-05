@@ -182,13 +182,13 @@ function welcome(){
 function main(){
   const o=st.open.has(LK);
   app.innerHTML=`<h1>Playlist-Mixer</h1><p class="sub">Alles, was du hier wählst, landet in „${BIG}“.</p>
-  <section><div class="head"><h2>Playlists</h2><span><button class="l" data-a="all">Alle</button> <button class="l" data-a="none">Keine</button></span></div>
-  ${st.pl.map(p=>{const k=p.id,on=st.sel.has(k),op=st.open.has(k);return`<div class="pb"><div class="ph"><input type="checkbox" data-id="${k}" ${on?'checked':''} aria-label="${esc(p.name)} aufnehmen">${cover(p)}<div class="pt"><b>${esc(p.name)}</b><small data-cnt="${k}">${cnt(k,(p.items||p.tracks||{}).total??'')}</small></div><button class="l" data-t="${k}" aria-expanded="${op}" aria-label="Songs anzeigen">${op?'▴':'▾'}</button></div>${op?tracks(k,on):''}</div>`;}).join('')||'<p class="mut">Keine eigenen Playlists gefunden.</p>'}</section>
   <section><div class="ph"><input type="checkbox" id="on" aria-label="Lieblingssongs aufnehmen" ${st.on?'checked':''}><span class="cv heart">♥</span><div class="pt"><b>Lieblingssongs</b><small data-cnt="${LK}">${cnt(LK,st.total)}</small></div><button class="l" data-t="${LK}" aria-expanded="${o}" aria-label="Songs anzeigen">${o?'▴':'▾'}</button></div>
   <div ${st.on?'':'hidden'}><p class="mut" id="sum"></p>
   <input type="range" id="sk" min="0" max="${st.total}" value="${st.skip}" aria-label="Songs überspringen">
   <div class="seg"><button data-f="newest" class="${st.from==='newest'?'act':''}">Von den neuesten</button><button data-f="oldest" class="${st.from==='oldest'?'act':''}">Von den ältesten</button></div>
   ${o?tracks(LK,st.on):''}</div></section>
+  <section><div class="head"><h2>Playlists</h2><span><button class="l" data-a="all">Alle</button> <button class="l" data-a="none">Keine</button></span></div>
+  ${st.pl.map(p=>{const k=p.id,on=st.sel.has(k),op=st.open.has(k);return`<div class="pb"><div class="ph"><input type="checkbox" data-id="${k}" ${on?'checked':''} aria-label="${esc(p.name)} aufnehmen">${cover(p)}<div class="pt"><b>${esc(p.name)}</b><small data-cnt="${k}">${cnt(k,(p.items||p.tracks||{}).total??'')}</small></div><button class="l" data-t="${k}" aria-expanded="${op}" aria-label="Songs anzeigen">${op?'▴':'▾'}</button></div>${op?tracks(k,on):''}</div>`;}).join('')||'<p class="mut">Keine eigenen Playlists gefunden.</p>'}</section>
   <p class="mut"><button class="l" data-a="setup">Einstellungen</button></p>
   <div class="bar"><div><p class="msg" id="msg"></p><div class="btns"><button data-a="save">Speichern</button><button class="p" data-a="run">Speichern und syncen</button></div></div></div>`;
   sum();msg();
